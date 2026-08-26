@@ -17,15 +17,9 @@
 set -u
 cd "$(dirname "$0")"
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
-CFG="${CFG:-config.yml}"
-PGC="${PG_CONTAINER:-ptsc-pg18}"
-
-eval "$(python3 - "$CFG" <<'PY'
-import sys, yaml
-t = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))['target_pgsql']
-print(f"DB='{t['db']}'"); print(f"USER='{t['user']}'")
-PY
-)"
+source scripts/lib.sh
+load_cfg
+PGC="$PG_CONTAINER"; DB="$PG_DB"; USER="$PG_USER"
 
 echo "Lay danh sach index thieu tu check_database_schema.php ..."
 ./check_moodle_schema.sh > /tmp/.mdlschema.txt 2>&1

@@ -1,32 +1,80 @@
-# Chuyen LMS_PTSC: SQL Server 2019 -> PostgreSQL 18 (container ptsc-pg18)
+# Cau hinh chuyen mot database Moodle tu SQL Server sang PostgreSQL.
+#
+#   cp config.example.yml config.yml    (hoac: make config)
+#   sua cac gia tri ben duoi
+#   make all
+#
+# Mot file config = mot du an. Muon chuyen database thu hai thi tao them
+# config.<ten>.yml roi chay:  make CFG=config.<ten>.yml <lenh>
+# Ten container, cong, volume, thu muc output deu suy ra tu file nay.
 
+# ---------------------------------------------------------------------------
+# Dinh danh du an
+# ---------------------------------------------------------------------------
+project:
+  # Ten dat cho container, network va volume. Phai khac nhau giua cac du an.
+  name: moodle-pg
+
+  pg_image: postgres:18
+  pg_port: 5432             # cong publish ra may host — moi du an mot cong khac nhau
+
+  # Ten volume ghi tuyet doi. Mac dinh la "<name>_pgdata".
+  # CANH BAO: doi gia tri nay tren mot du an DANG CHAY se lam container khoi
+  # dong voi database rong (du lieu cu van con trong volume cu, khong mat).
+  # pg_volume: moodle-pg_pgdata
+
+  output_dir: output        # file .load, log pgloader, report.md
+  backup_dir: backup        # file .sql sinh boi `make dump`
+
+  tuning:
+    # pgloader tao hang tram bang trong it transaction — mac dinh 64 khong du.
+    max_locks_per_transaction: 512
+    shared_buffers: 512MB
+    maintenance_work_mem: 1GB
+    # Tang len khi nguon lon: 33 GB / 61 trieu dong nen dat 16GB.
+    max_wal_size: 4GB
+
+# ---------------------------------------------------------------------------
+# Nguon: SQL Server
+# ---------------------------------------------------------------------------
 source_mssql:
-  host: 202.143.111.14
-  port: 2968
-  db: LMS_PTSC
-  user: your_mssql_user
-  password: "your_mssql_password"   # NGUYEN BAN, khong percent-encode
+  host: 10.0.0.1
+  port: 1433
+  db: MOODLE_DB
+  user: doc_gia
+  # NGUYEN BAN — khong percent-encode. pgloader gui thang chuoi nay den server.
+  # KHONG duoc chua '@' hay '/': hai ky tu do ket thuc URI cua pgloader va
+  # pgloader khong ho tro escape. Gap thi phai doi sang tai khoan khac.
+  password: "doi_mat_khau_o_day"
   schema: dbo
 
+# ---------------------------------------------------------------------------
+# Dich: PostgreSQL (container do docker-compose.yml dung len)
+# ---------------------------------------------------------------------------
 target_pgsql:
-  host: db                  # ten service trong compose network (KHONG dung localhost:5518)
-  port: 5432
-  db: lms_ptsc
+  host: db                  # ten service trong compose network — KHONG phai localhost
+  port: 5432                # cong BEN TRONG container, khong phai project.pg_port
+  db: moodle
   user: moodle
   password: "moodle"
   schema: public
 
+# ---------------------------------------------------------------------------
+# Tuy chon migration
+# ---------------------------------------------------------------------------
 options:
-  table_prefix: mdl_
-  batch_size: 30
-  large_table_threshold: 5000000
+  table_prefix: mdl_        # CANH BAO: bang khong mang tien to nay se bi BO QUA
+  batch_size: 30            # so bang moi file .load
+  large_table_threshold: 1000000   # bang lon hon nguong nay duoc tach rieng 1 file
   work_mem: "256MB"
   maintenance_work_mem: "1GB"
   drop_target_tables: false
-  include_tables: []
+  include_tables: []        # de trong = lay tat ca
 
-  # DB chi 1.4 GB, bang lon nhat 431K dong -> copy DAY DU, khong loai tru gi.
+  # De trong = copy DAY DU. Dien ten bang de bo qua du lieu (van tao bang rong),
+  # vd cac bang log rat lon ma ban khong can:
+  #   exclude_data_tables: [mdl_logstore_standard_log, mdl_task_log]
   exclude_data_tables: []
 
-  moodle_codebase_path: null
+  moodle_codebase_path: null   # co duong dan -> tu chay check_database_schema.php
   php_bin: php

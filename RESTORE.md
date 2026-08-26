@@ -1,4 +1,6 @@
-# Restore LMS_PTSC lên server PostgreSQL của bạn
+# Restore file dump lên server PostgreSQL của bạn
+
+`<db>` là tên database trong `target_pgsql.db` của file config — `make dump` đặt tên file theo đó.
 
 ## 1. Chọn đúng file
 
@@ -7,8 +9,8 @@ chỉ khác vài dòng lệnh ở đầu file:
 
 | Phiên bản server đích | Dùng file |
 |---|---|
-| PostgreSQL 18 trở lên | `lms_ptsc.sql` (hoặc `.sql.gz`) |
-| PostgreSQL 13 → 17 | `lms_ptsc-pg13-17.sql` (hoặc `.sql.gz`) |
+| PostgreSQL 18 trở lên | `<db>.sql` (hoặc `.sql.gz`) |
+| PostgreSQL 13 → 17 | `<db>-pg13-17.sql` (hoặc `.sql.gz`) |
 
 Bản `pg13-17` bỏ đi 2 thứ mà server cũ không hiểu:
 
@@ -24,7 +26,7 @@ Kích thước: mỗi bản 175 MB, nén `.gz` còn 15 MB. Chuyển file thì d�
 ## 2. Chuyển file sang server
 
 ```bash
-scp backup/lms_ptsc-pg13-17.sql.gz user@server:/tmp/
+scp backup/<db>-pg13-17.sql.gz user@server:/tmp/
 ```
 
 ## 3. Tạo database rỗng
@@ -33,7 +35,7 @@ File dump **không** chứa lệnh `CREATE DATABASE`, nên bạn tự tạo và 
 Bắt buộc dùng encoding UTF8 — nếu không tiếng Việt sẽ hỏng.
 
 ```sql
-CREATE DATABASE lms_ptsc
+CREATE DATABASE <db>
   WITH ENCODING 'UTF8' LC_COLLATE 'en_US.utf8' LC_CTYPE 'en_US.utf8' TEMPLATE template0;
 ```
 
@@ -43,14 +45,14 @@ khác thứ tự sắp xếp chuỗi.
 ## 4. Restore
 
 ```bash
-gunzip -c /tmp/lms_ptsc-pg13-17.sql.gz \
-  | psql -h localhost -U <user> -d lms_ptsc -v ON_ERROR_STOP=1
+gunzip -c /tmp/<db>-pg13-17.sql.gz \
+  | psql -h localhost -U <user> -d <db> -v ON_ERROR_STOP=1
 ```
 
 Với file chưa nén:
 
 ```bash
-psql -h localhost -U <user> -d lms_ptsc -v ON_ERROR_STOP=1 -f lms_ptsc-pg13-17.sql
+psql -h localhost -U <user> -d <db> -v ON_ERROR_STOP=1 -f <db>-pg13-17.sql
 ```
 
 `ON_ERROR_STOP=1` rất quan trọng: không có nó, `psql` gặp lỗi vẫn chạy tiếp và bạn
@@ -139,7 +141,7 @@ Cuối cùng chạy `VACUUM ANALYZE;` để planner có thống kê.
 $CFG->dbtype   = 'pgsql';
 $CFG->dblibrary= 'native';
 $CFG->dbhost   = 'your-server';
-$CFG->dbname   = 'lms_ptsc';
+$CFG->dbname   = '<db>';
 $CFG->dbuser   = 'your-user';
 $CFG->dbpass   = 'your-password';
 $CFG->prefix   = 'mdl_';

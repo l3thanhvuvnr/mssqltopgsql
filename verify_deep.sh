@@ -10,20 +10,11 @@
 # Doc thong tin ket noi tu config.yml (file nay khong duoc commit).
 set -u
 cd "$(dirname "$0")"
-CFG="${1:-config.yml}"
-[ -f "$CFG" ] || { echo "Khong tim thay $CFG — copy tu config.example.yml roi dien thong tin."; exit 1; }
-
-eval "$(python3 - "$CFG" <<'PY'
-import sys, yaml
-c = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))
-s, t = c['source_mssql'], c['target_pgsql']
-for k, v in [('SRC_HOST',s['host']),('SRC_PORT',s['port']),('SRC_DB',s['db']),
-             ('SRC_USER',s['user']),('SRC_PW',s['password']),
-             ('DST_DB',t['db']),('DST_USER',t['user'])]:
-    print(f"{k}={v!r}".replace("'", '"', 2) if False else f"{k}='{v}'")
-PY
-)"
-PGC="${PG_CONTAINER:-ptsc-pg18}"
+source scripts/lib.sh
+CFG="${1:-${CFG:-config.yml}}"
+load_cfg
+SRC_PW="$SRC_PASSWORD"; DST_DB="$PG_DB"; DST_USER="$PG_USER"
+PGC="$PG_CONTAINER"
 
 ms() { docker run --rm mcr.microsoft.com/mssql-tools:latest /opt/mssql-tools/bin/sqlcmd \
          -S "$SRC_HOST,$SRC_PORT" -U "$SRC_USER" -P "$SRC_PW" -d "$SRC_DB" \
@@ -32,10 +23,29 @@ ms() { docker run --rm mcr.microsoft.com/mssql-tools:latest /opt/mssql-tools/bin
 pg() { docker exec "$PGC" psql -U "$DST_USER" -d "$DST_DB" -tAc "$1" 2>&1 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
 
 echo "=== 1. So bang ==="
-echo "MSSQL=$(ms "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE' AND TABLE_NAME LIKE 'mdl!_%' ESCAPE '!';")  PG=$(pg "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';")"
+# Dem TAT CA bang o nguon, khong loc theo table_prefix. Buoc discover cua tool
+# chi lay bang co tien to (mac dinh mdl_), nen bang khong mang tien to se bi bo
+# qua trong im lang va report.md van bao PASS. So sanh tong so o day de lo ra.
+src_tbl=$(ms "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE';")
+dst_tbl=$(pg "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';")
+echo "MSSQL=$src_tbl  PG=$dst_tbl"
+if [ "$src_tbl" != "$dst_tbl" ]; then
+  echo "  LECH — cac bang chi co o mot phia:"
+  docker run --rm mcr.microsoft.com/mssql-tools:latest /opt/mssql-tools/bin/sqlcmd \
+    -S "$SRC_HOST,$SRC_PORT" -U "$SRC_USER" -P "$SRC_PW" -d "$SRC_DB" -l 60 -h -1 -W \
+    -Q "SET NOCOUNT ON; SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE';" \
+    2>/dev/null | tr -d ' \r' | grep -v '^$' | sort > /tmp/.tbl_src
+  docker exec "$PGC" psql -U "$DST_USER" -d "$DST_DB" -tAc \
+    "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';" \
+    | tr -d ' \r' | grep -v '^$' | sort > /tmp/.tbl_dst
+  comm -23 /tmp/.tbl_src /tmp/.tbl_dst | sed 's/^/    chi o MSSQL: /'
+  comm -13 /tmp/.tbl_src /tmp/.tbl_dst | sed 's/^/    chi o PG   : /'
+  echo "  (bang chi co o MSSQL thuong la do options.table_prefix khong khop)"
+  rm -f /tmp/.tbl_src /tmp/.tbl_dst
+fi
 
 echo "=== 2. Dem chinh xac cac bang report bao lech ==="
-awk -F'|' 'NR>6 && NF>=5 {gsub(/^ +| +$/,"",$5); gsub(/^ +| +$/,"",$2); if($5=="mismatch"||$5=="missing") print $2}' output/report.md 2>/dev/null > /tmp/mism.txt
+awk -F'|' 'NR>6 && NF>=5 {gsub(/^ +| +$/,"",$5); gsub(/^ +| +$/,"",$2); if($5=="mismatch"||$5=="missing") print $2}' "${OUT_DIR:-output}"/report.md 2>/dev/null > /tmp/mism.txt
 n=$(wc -l < /tmp/mism.txt)
 echo "so bang bao lech: $n"
 while read -r t; do
@@ -88,7 +98,7 @@ SELECT TABLE_NAME+'|'+COLUMN_NAME+'|'+
     ELSE '?'+DATA_TYPE
   END
 +'|'+IS_NULLABLE
-FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME LIKE 'mdl!_%' ESCAPE '!'
+FROM INFORMATION_SCHEMA.COLUMNS
 ORDER BY TABLE_NAME, COLUMN_NAME;
 SQL
 

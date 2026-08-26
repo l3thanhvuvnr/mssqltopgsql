@@ -6,24 +6,18 @@
 #   ./check_moodle_schema.sh [duong-dan-source-moodle]
 set -u
 cd "$(dirname "$0")"
-SRC="${1:-/home/vulethanh/moodle-docker/src/ptsc/source}"
-CFG="${CFG:-config.yml}"
-NET="${NET:-ptsc-pg18_default}"
+source scripts/lib.sh
+load_cfg
+SRC="${1:-${MDLTEST_SRC:-}}"
+NET="${NET:-$PG_NETWORK}"
 IMG="${IMG:-moodlehq/moodle-php-apache:8.3}"
+USER="$PG_USER"; PW="$PG_PASSWORD"
+# Cho phep tro sang database khac (vd ban vua restore tu file dump de kiem tra).
+DB="${MDLTEST_DB:-$PG_DB}"
 
+[ -n "$SRC" ] || { echo "Chua co source Moodle. Dung: $0 <duong-dan-source-moodle>"; exit 1; }
 [ -d "$SRC" ] || { echo "Khong tim thay source Moodle: $SRC"; exit 1; }
 [ -f "$SRC/admin/cli/check_database_schema.php" ] || { echo "$SRC khong phai source Moodle."; exit 1; }
-[ -f "$CFG" ] || { echo "Thieu $CFG."; exit 1; }
-
-eval "$(python3 - "$CFG" <<'PY'
-import sys, yaml
-t = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))['target_pgsql']
-for k, v in [('DB', t['db']), ('USER', t['user']), ('PW', t['password'])]:
-    print(f"{k}='{v}'")
-PY
-)"
-# Cho phep tro sang database khac (vd ban vua restore tu file dump de kiem tra).
-DB="${MDLTEST_DB:-$DB}"
 
 # config.php cua moodle-docker doc tu env va hardcode dbhost='db' — trung dung
 # ten service PostgreSQL trong docker-compose.yml nen chay thang tren network do.

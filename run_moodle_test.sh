@@ -8,14 +8,18 @@
 #   ./run_moodle_test.sh stop     # dung va don dep
 set -u
 cd "$(dirname "$0")"
-CFG="${CFG:-config.yml}"
-SRC="${MDLTEST_SRC:-/home/vulethanh/moodle-docker/src/ptsc/source}"
-DATA_SRC="${MDLTEST_DATA:-/home/vulethanh/moodle-docker/src/ptsc/moodledata}"
-CONTAINER="${MDLTEST_CONTAINER:-ptsc-pg18-web}"
+source scripts/lib.sh
+load_cfg
+SRC="${MDLTEST_SRC:-}"
+DATA_SRC="${MDLTEST_DATA:-}"
+CONTAINER="${MDLTEST_CONTAINER:-$PROJECT-web}"
 PORT="${MDLTEST_PORT:-8899}"
-NET="${MDLTEST_NET:-ptsc-pg18_default}"
+NET="${MDLTEST_NET:-$PG_NETWORK}"
 IMG="${MDLTEST_IMG:-moodlehq/moodle-php-apache:8.3}"
 WORK=".smoketest"
+USER="$PG_USER"; PW="$PG_PASSWORD"
+# Cho phep tro sang database khac (vd ban vua restore tu file dump de kiem tra).
+DB="${MDLTEST_DB:-$PG_DB}"
 
 if [ "${1:-}" = "stop" ]; then
   docker rm -f "$CONTAINER" >/dev/null 2>&1 && echo "Da xoa container $CONTAINER."
@@ -23,18 +27,9 @@ if [ "${1:-}" = "stop" ]; then
   exit 0
 fi
 
+[ -n "$SRC" ] || { echo "Chua co source Moodle. Dat MDLTEST_SRC=<duong-dan-source>."; exit 1; }
 [ -d "$SRC" ] || { echo "Khong tim thay source Moodle: $SRC"; exit 1; }
-[ -f "$CFG" ] || { echo "Thieu $CFG."; exit 1; }
-
-eval "$(python3 - "$CFG" <<'PY'
-import sys, yaml
-t = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))['target_pgsql']
-for k, v in [('DB', t['db']), ('USER', t['user']), ('PW', t['password'])]:
-    print(f"{k}='{v}'")
-PY
-)"
-# Cho phep tro sang database khac (vd ban vua restore tu file dump de kiem tra).
-DB="${MDLTEST_DB:-$DB}"
+[ -n "$DATA_SRC" ] || { echo "Chua co moodledata. Dat MDLTEST_DATA=<duong-dan-moodledata>."; exit 1; }
 
 if [ ! -d "$WORK/moodledata" ]; then
   echo "Copy moodledata (mot lan, ~600MB)..."

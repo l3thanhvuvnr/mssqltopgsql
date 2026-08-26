@@ -1,35 +1,41 @@
-# LMS_PTSC: SQL Server 2019 -> PostgreSQL 18
-#   db       : container PostgreSQL 18 chua du lieu sau khi chuyen
+# Chuyen database Moodle: SQL Server -> PostgreSQL.
+#
+# File nay KHONG chua ten du an nao. Moi gia tri deu lay tu .env, ma .env do
+# Makefile sinh ra tu config.yml (xem scripts/cfg.py). Muon chay du an khac
+# thi doi config, khong sua file nay.
+#
+#   db       : container PostgreSQL chua du lieu sau khi chuyen
 #   migrator : tool moodle-mssql2pg (pgloader + python), chay 1 lan roi thoat
-name: ptsc-pg18
+
+name: ${PROJECT:?chay qua make, hoac tu sinh .env bang scripts/cfg.py}
 
 services:
   db:
-    image: postgres:18
-    container_name: ptsc-pg18
+    image: ${PG_IMAGE}
+    container_name: ${PG_CONTAINER}
     restart: unless-stopped
     environment:
-      POSTGRES_DB: lms_ptsc
-      POSTGRES_USER: moodle
-      POSTGRES_PASSWORD: moodle
-    # max_locks_per_transaction phai tang: pgloader tao 728 bang trong it transaction
+      POSTGRES_DB: ${PG_DB}
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
     command:
       - postgres
       - -c
-      - max_locks_per_transaction=512
+      - max_locks_per_transaction=${PG_MAX_LOCKS}
       - -c
-      - shared_buffers=512MB
+      - shared_buffers=${PG_SHARED_BUFFERS}
       - -c
-      - maintenance_work_mem=1GB
+      - maintenance_work_mem=${PG_MAINT_WORK_MEM}
       - -c
-      - max_wal_size=4GB
+      - max_wal_size=${PG_MAX_WAL_SIZE}
     ports:
-      - "5518:5432"
+      - "${PG_PORT}:5432"
     volumes:
-      # postgres:18 khai bao volume tai /var/lib/postgresql (KHONG phai /data nhu pg<=17)
-      - pg18data:/var/lib/postgresql
+      # postgres:18 khai bao volume tai /var/lib/postgresql (KHONG phai
+      # /var/lib/postgresql/data nhu cac ban <= 17).
+      - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U moodle -d lms_ptsc"]
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d ${PG_DB}"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -38,13 +44,17 @@ services:
     build: ./moodle-mssql2pg
     image: moodle-mssql2pg:local
     environment:
+      # Ep TDS 7.4: ban thap hon lam FreeTDS tra ve nvarchar sai ma hoa.
       TDSVER: "7.4"
     depends_on:
       db:
         condition: service_healthy
     volumes:
-      - ./config.yml:/app/config.yml:ro
-      - ./output:/app/output
+      - ./${CONFIG_FILE}:/app/config.yml:ro
+      - ./${OUT_DIR}:/app/output
 
 volumes:
-  pg18data:
+  pgdata:
+    # Ten tuyet doi: compose khong them tien to du an vao. Nho vay doi
+    # 'project.name' khong lam mat du lieu cua volume dang co.
+    name: ${PG_VOLUME}

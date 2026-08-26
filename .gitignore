@@ -3,6 +3,10 @@ config.yml
 config.*.yml
 !config.example.yml
 
+# .env va .cache/ do Makefile sinh ra tu config — chua ca mat khau
+.env
+.cache/
+
 # Ket qua chay: file .load chua mat khau trong connection string, log, report
 output/
 output-*/

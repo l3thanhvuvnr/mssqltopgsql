@@ -72,6 +72,54 @@ Chạy `make` không tham số để xem toàn bộ lệnh. Các lệnh hay dùn
 > Mật khẩu trong `config.yml` điền **nguyên bản**, không percent-encode, và không
 > được chứa `@` hoặc `/` — pgloader không biểu diễn được hai ký tự này (xem lỗi 2 bên dưới).
 
+## Chuyển nhiều database cùng lúc (multi-project)
+
+Repo không giới hạn ở `LMS_PTSC`. Mỗi database là một cặp `config.<ten>.yml` +
+`docker-compose.<ten>.yml`, chạy qua Makefile có sẵn — không fork Makefile.
+
+Đang có:
+
+| Database | Nguồn | Container | Port | DB đích | Config |
+|---|---|---|---|---|---|
+| `LMS_PTSC` | SQL Server 2019 | `ptsc-pg18` | 5518 | `lms_ptsc` | `config.yml` |
+| `LMS_MISA_TEST` | SQL Server 2022 | `misa-pg18` | 5519 | `lms_misa_test` | `config.misa.yml` |
+
+```bash
+make CFG=config.misa.yml PG_CONTAINER=misa-pg18 \
+     COMPOSE="docker compose -f docker-compose.misa.yml" <target>
+```
+
+Thêm database mới:
+
+```bash
+cp config.example.yml config.moi.yml          # sua host/user/password/db
+sed -e 's/ptsc-pg18/moi-pg18/g; s/lms_ptsc/lms_moi/g; s/"5518:5432"/"5520:5432"/; \
+        s/pg18data/moipg18data/g; s#./config.yml#./config.moi.yml#; \
+        s#./output:#./output-moi:#' docker-compose.yml > docker-compose.moi.yml
+```
+
+`.gitignore` đã chặn sẵn `config.*.yml` và `output-*/` nên credentials không lọt lên git.
+Kiểm lại bằng `git check-ignore -v config.moi.yml` trước khi commit.
+
+### Hai cạm bẫy đã gặp khi thêm database thứ hai
+
+1. **`table_prefix: mdl_` bỏ sót bảng không phải Moodle.** `LMS_MISA_TEST` có 704 bảng
+   nhưng 2 bảng (`khdt`, `lop`) không mang tiền tố `mdl_` nên bước discover bỏ qua.
+   Phải nạp bù bằng một file `.load` riêng, rồi tự chạy lại `ALTER COLUMN ... TYPE varchar(n)`
+   vì bước fix đã chạy xong trước đó. Luôn đối chiếu `sys.tables` với
+   `information_schema.tables` sau khi chạy, đừng chỉ tin `report.md`.
+
+2. **Mật khẩu phải test qua pgloader thật, không phải qua `sqlcmd`.** pgloader gửi
+   nguyên văn URI; `sqlcmd` kết nối được không chứng minh pgloader kết nối được.
+   Chạy thử một bảng nhỏ trước khi bung toàn bộ:
+
+   ```bash
+   sed "s/^INCLUDING ONLY.*$/INCLUDING ONLY TABLE NAMES LIKE 'mdl_book' IN SCHEMA 'dbo';/" \
+       output-misa/batch_1.load > output-misa/_probe.load
+   docker compose -f docker-compose.misa.yml run --rm --no-deps -e TDSPORT=<port> \
+       --entrypoint pgloader migrator /app/output/_probe.load
+   ```
+
 ## Chạy lại từ đầu
 
 ```bash

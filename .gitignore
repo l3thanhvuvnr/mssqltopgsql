@@ -1,8 +1,11 @@
 # Thong tin ket noi that — KHONG BAO GIO commit
 config.yml
+config.*.yml
+!config.example.yml
 
 # Ket qua chay: file .load chua mat khau trong connection string, log, report
 output/
+output-*/
 
 # Python
 __pycache__/

@@ -131,7 +131,9 @@ dump: ## Xuat file .sql ra backup/ de restore len server khac
 	@sed -e '/^\\restrict /d' -e '/^\\unrestrict /d' \
 	     -e '/^SET transaction_timeout = 0;$$/d' \
 	     $(DUMP_DIR)/$(DUMP_NAME).sql > $(DUMP_DIR)/$(DUMP_NAME)-pg13-17.sql
-	@gzip -kf $(DUMP_DIR)/$(DUMP_NAME).sql $(DUMP_DIR)/$(DUMP_NAME)-pg13-17.sql
+	@# pigz nen da luong — voi dump nhieu GB nhanh hon gzip hang chuc lan.
+	@GZ=$$(command -v pigz || command -v gzip); \
+	  $$GZ -kf $(DUMP_DIR)/$(DUMP_NAME).sql $(DUMP_DIR)/$(DUMP_NAME)-pg13-17.sql
 	@echo ""
 	@ls -lh $(DUMP_DIR)/$(DUMP_NAME)*.sql $(DUMP_DIR)/$(DUMP_NAME)*.gz \
 	  | awk '{printf "  %-46s %s\n",$$9,$$5}'

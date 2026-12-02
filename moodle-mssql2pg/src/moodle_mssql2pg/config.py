@@ -3,7 +3,9 @@ from dataclasses import dataclass, field
 
 import yaml
 
-DEFAULT_EXCLUDE_DATA_TABLES = [
+# Goi y cho exclude_data_tables (log, cache, session, temp). KHONG ap dung mac dinh:
+# config.example.yml hua "de trong = copy day du".
+SUGGESTED_EXCLUDE_DATA_TABLES = [
     "mdl_logstore_standard_log",
     "mdl_log",
     "mdl_log_queries",
@@ -42,14 +44,12 @@ class DbConn:
 class Options:
     table_prefix: str = "mdl_"
     batch_size: int = 30
-    large_table_threshold: int = 5_000_000
+    large_table_threshold: int = 1_000_000
     work_mem: str = "1GB"
     maintenance_work_mem: str = "2GB"
     drop_target_tables: bool = False
     include_tables: list[str] = field(default_factory=list)
-    exclude_data_tables: list[str] = field(
-        default_factory=lambda: list(DEFAULT_EXCLUDE_DATA_TABLES)
-    )
+    exclude_data_tables: list[str] = field(default_factory=list)
     moodle_codebase_path: str | None = None
     php_bin: str = "php"
 

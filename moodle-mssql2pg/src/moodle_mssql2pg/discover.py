@@ -52,6 +52,15 @@ SQL_SOURCE_INDEXES = (
     "WHERE i.index_id > 0 AND i.is_primary_key = 0 AND i.has_filter = 0 "
     "  AND t.name LIKE %s ORDER BY t.name, i.name"
 )
+# Cot ma driver cua pgloader doc SAI gia tri: decimal/numeric/money di qua float don
+# (1234.56789 -> 1234.5679, 99999.99999 -> 100000), tinyint doc co dau (255 -> -1).
+# Buoc exact chep lai cac cot nay tu MSSQL bang chuoi chinh xac.
+SQL_EXACT_COLUMNS = (
+    "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
+    "WHERE TABLE_NAME LIKE %s "
+    "  AND DATA_TYPE IN ('decimal', 'numeric', 'money', 'smallmoney', 'tinyint') "
+    "ORDER BY TABLE_NAME, ORDINAL_POSITION"
+)
 SQL_CHAR_COLUMNS = (
     "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
     "WHERE DATA_TYPE IN ('char', 'nchar') AND TABLE_NAME LIKE %s "
@@ -72,6 +81,7 @@ class MssqlClient(Protocol):
     def fetch_typed_columns(self, prefix: str) -> list[tuple]: ...
     def fetch_source_indexes(self, prefix: str) -> list[tuple]: ...
     def fetch_row_counts(self, prefix: str) -> dict[str, int]: ...
+    def fetch_exact_columns(self, prefix: str) -> list[tuple[str, str]]: ...
 
 
 @dataclass
@@ -85,6 +95,8 @@ class Discovered:
     typed_columns: dict[str, list[list]] = field(default_factory=dict)
     # [[bang, ten_index, unique(0/1), "cot1,cot2"], ...]
     source_indexes: list[list] = field(default_factory=list)
+    # {ten_bang: [cot, ...]} — cot can chep lai gia tri chinh xac (chi bang co du lieu).
+    exact_columns: dict[str, list[str]] = field(default_factory=dict)
 
 
 def classify(
@@ -94,6 +106,7 @@ def classify(
     options: Options,
     typed_columns: list[tuple] | None = None,
     source_indexes: list[tuple] | None = None,
+    exact_columns: list[tuple[str, str]] | None = None,
 ) -> Discovered:
     table_set = set(tables)
     if options.include_tables:
@@ -113,13 +126,20 @@ def classify(
         if table in data_set:
             char_map.setdefault(table, []).append(column)
 
+    # Bang trong exclude_data_tables van duoc tao (rong) nen cung phai tra typemod va
+    # index — khong thi giu "text"/"numeric" va Moodle bao textconditionsnotallowed.
     typed_map: dict[str, list[list]] = {}
     for table, column, data_type, char_len, precision, scale in typed_columns or []:
-        if table not in data_set:
+        if table not in table_set:
             continue
         pg_type = pg_type_with_typemod(data_type, char_len, precision, scale)
         if pg_type:
             typed_map.setdefault(table, []).append([column, pg_type])
+
+    exact_map: dict[str, list[str]] = {}
+    for table, column in exact_columns or []:
+        if table in data_set:
+            exact_map.setdefault(table, []).append(column)
 
     return Discovered(
         data_tables=data_tables,
@@ -131,8 +151,9 @@ def classify(
         source_indexes=[
             [t, n, int(u), cols]
             for t, n, u, cols in (source_indexes or [])
-            if t in data_set and cols
+            if t in table_set and cols
         ],
+        exact_columns=exact_map,
     )
 
 
@@ -143,8 +164,10 @@ def discover(client: MssqlClient, options: Options) -> Discovered:
     row_counts = client.fetch_row_counts(prefix)
     typed_columns = client.fetch_typed_columns(prefix)
     source_indexes = client.fetch_source_indexes(prefix)
+    exact_columns = client.fetch_exact_columns(prefix)
     return classify(
-        tables, row_counts, char_columns, options, typed_columns, source_indexes
+        tables, row_counts, char_columns, options, typed_columns, source_indexes,
+        exact_columns,
     )
 
 

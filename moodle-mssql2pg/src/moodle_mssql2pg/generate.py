@@ -4,11 +4,22 @@ from dataclasses import dataclass
 from moodle_mssql2pg.config import Config, mssql_url, pgsql_url
 from moodle_mssql2pg.discover import Discovered
 
+# - Chuoi: PostgreSQL khong luu duoc ky tu NUL (0x00); mot dong co NUL lam pgloader
+#   bo ca lo COPY (mat du lieu ca bang) -> bo NUL khi chep.
+# - uniqueidentifier: thieu ham chuyen thi pgloader ghi mang byte "#(143 73 ...)".
+# - decimal/numeric/money/tinyint: driver doc sai gia tri (qua float don, tinyint co
+#   dau); kieu giu nguyen o day, gia tri duoc chep lai chinh xac o buoc exact.
 CAST_BLOCK = (
     "CAST type bit to smallint drop typemod,\n"
     "     type tinyint to smallint drop typemod,\n"
-    "     type uniqueidentifier to text,\n"
-    "     type xml to text"
+    "     type uniqueidentifier to text using sql-server-uniqueidentifier-to-uuid,\n"
+    "     type xml to text,\n"
+    "     type nvarchar to text drop typemod using remove-null-characters,\n"
+    "     type varchar to text drop typemod using remove-null-characters,\n"
+    "     type nchar to text drop typemod using remove-null-characters,\n"
+    "     type char to text drop typemod using remove-null-characters,\n"
+    "     type ntext to text drop typemod using remove-null-characters,\n"
+    "     type text to text drop typemod using remove-null-characters"
 )
 
 

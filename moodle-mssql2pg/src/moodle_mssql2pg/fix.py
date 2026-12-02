@@ -147,6 +147,32 @@ def fix_sequence_statement(schema: str, table: str) -> str:
     )
 
 
+# Index Moodle chi tao tren PostgreSQL (XMLDB HINTS="varchar_pattern_ops"), nguon MSSQL
+# khong co nen pgloader khong chep. Thieu thi "path LIKE '/1/3/%'" khong dung duoc index.
+# (bang khong tien to, cot, ten index khong tien to)
+PG_ONLY_PATTERN_INDEXES = [("context", "path", "cont_pat_ix_pattern")]
+
+# Bang co cot id nhung XMLDB khai bao SEQUENCE="false": khong gan sequence.
+NO_SEQUENCE_ID_TABLES = {"context_temp"}
+
+
+def pattern_index_statements(schema: str, prefix: str, tables: set[str]) -> list[str]:
+    stmts: list[str] = []
+    for table, column, name in PG_ONLY_PATTERN_INDEXES:
+        if prefix + table not in tables:
+            continue
+        stmts.append(
+            f"CREATE INDEX IF NOT EXISTS {_q(prefix + name)} "
+            f"ON {_q(schema)}.{_q(prefix + table)} ({_q(column)} varchar_pattern_ops);"
+        )
+    return stmts
+
+
+def sequence_tables(tables_with_id: list[str], prefix: str) -> list[str]:
+    skip = {prefix + t for t in NO_SEQUENCE_ID_TABLES}
+    return [t for t in tables_with_id if t not in skip]
+
+
 def vacuum_analyze_statement() -> str:
     return "VACUUM ANALYZE;"
 
@@ -176,9 +202,16 @@ def run_fix(config: Config, disc: Discovered, client: PgClient) -> None:
     for stmt in missing_index_statements(schema, disc.source_indexes, existing):
         client.execute(stmt)
 
-    # 5. Normalise id sequences for every table that has an id column.
-    for table in client.fetch_values(SQL_TABLES_WITH_ID % f"'{schema}'"):
+    # 5. PostgreSQL-only indexes Moodle would have created on a native install.
+    prefix = config.options.table_prefix
+    all_tables = set(disc.data_tables) | set(disc.schema_only_tables)
+    for stmt in pattern_index_statements(schema, prefix, all_tables):
+        client.execute(stmt)
+
+    # 6. Normalise id sequences for every table whose id is auto-increment in Moodle.
+    tables_with_id = client.fetch_values(SQL_TABLES_WITH_ID % f"'{schema}'")
+    for table in sequence_tables(tables_with_id, prefix):
         client.execute(fix_sequence_statement(schema, table))
 
-    # 6. Planner stats.
+    # 7. Planner stats.
     client.execute(vacuum_analyze_statement())

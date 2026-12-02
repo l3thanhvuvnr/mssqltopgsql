@@ -4,16 +4,17 @@ Công cụ tự động chuyển database **Moodle** từ SQL Server (sqlsrv) sa
 Bạn chỉ cần cấu hình **2 connection** rồi chạy **một lệnh**. Công cụ xử lý đúng các quy tắc
 Moodle để **không phát sinh lỗi schema/XMLDB** khi chạy site trên PostgreSQL.
 
-## Nó làm gì (pipeline 6 bước)
+## Nó làm gì (pipeline 7 bước)
 
-`discover → generate → migrate → fix → verify → report`
+`discover → generate → migrate → exact → fix → verify → report`
 
 1. **discover** — tự quét SQL Server: danh sách bảng `mdl_*`, cột `char/nchar`, số dòng.
 2. **generate** — sinh file cấu hình `pgloader` theo chuẩn Moodle.
 3. **migrate** — chạy pgloader chuyển schema + dữ liệu (có resume nếu lỗi giữa chừng).
-4. **fix** — vá hậu kỳ trên PostgreSQL: bỏ foreign key, trim khoảng trắng `char`, chuẩn hóa sequence, `VACUUM ANALYZE`.
-5. **verify** — đối chiếu số dòng 2 bên, (tùy chọn) chạy `check_database_schema.php` của Moodle.
-6. **report** — xuất `output/report.md` (PASS/FAIL từng bảng).
+4. **exact** — chép lại chính xác các cột `decimal/numeric/money/tinyint` mà driver của pgloader đọc sai.
+5. **fix** — vá hậu kỳ trên PostgreSQL: trả typemod `varchar(n)`/`numeric(p,s)`, bỏ foreign key, trim khoảng trắng `char`, tạo bù index, chuẩn hóa sequence, `VACUUM ANALYZE`.
+6. **verify** — đối chiếu số dòng 2 bên, (tùy chọn) chạy `check_database_schema.php` của Moodle.
+7. **report** — xuất `output/report.md` (PASS/FAIL từng bảng).
 
 ### Vì sao không phát sinh lỗi Moodle
 - **Không tạo foreign key** — Moodle chỉ dùng index, không dùng FK constraint.
@@ -51,8 +52,9 @@ Kết quả: database PostgreSQL đã được chuyển + `output/report.md` (PA
 
 ## 4. Bảng loại trừ (quan trọng)
 Các bảng trong `exclude_data_tables` (log, cache, session, temp…) vẫn được **tạo bảng RỖNG**
-(giữ đầy đủ cấu trúc) nhưng **bỏ dữ liệu** — nên Moodle **không báo thiếu bảng**. Mặc định đã
-loại `mdl_logstore_standard_log`, `mdl_log`, và các bảng transient khác (xem `config.example.yml`).
+(giữ đầy đủ cấu trúc, kiểu cột và index như bảng có dữ liệu) nhưng **bỏ dữ liệu** — nên Moodle
+**không báo thiếu bảng**. Mặc định danh sách **trống** (copy đầy đủ). Gợi ý các bảng log, cache,
+session có thể bỏ: `SUGGESTED_EXCLUDE_DATA_TABLES` trong `config.py`.
 
 ## 5. Runbook sau khi chuyển xong (để Moodle chạy KHÔNG lỗi)
 Công cụ chỉ chuyển **database**. Để chạy site Moodle trên PostgreSQL:
@@ -90,6 +92,8 @@ Công cụ chỉ chuyển **database**. Để chạy site Moodle trên PostgreSQ
 ## 7. Chạy không cần Docker (tùy chọn)
 ```bash
 pip install ".[drivers]"     # cài pymssql + psycopg2 (cần FreeTDS trên máy)
+# /etc/freetds/freetds.conf, muc [global]: tds version = 7.4, client charset = UTF-8,
+# text size = 2147483647 (thieu text size thi `run` tu choi chay: text dai bi cat)
 moodle-mssql2pg run --config config.yml
 ```
 

@@ -126,5 +126,57 @@ else
   echo "  tong so dong lech: $(diff /tmp/.cols_src /tmp/.cols_dst | grep -cE '^[<>]')"
 fi
 
+echo "=== 6b. Doi chieu DEFAULT tung cot ==="
+# Mat DEFAULT thi insert_record() cua Moodle (va code upgrade) loi NOT NULL. Hai phia
+# viet khac nhau ((0)) / '0'::smallint nen chuan hoa bang scripts/norm_default.py.
+cat > /tmp/.defs_src.sql <<'SQL'
+SET NOCOUNT ON;
+SELECT TABLE_NAME+'|'+COLUMN_NAME+'|'+ISNULL(COLUMN_DEFAULT,'')
+FROM INFORMATION_SCHEMA.COLUMNS ORDER BY TABLE_NAME, COLUMN_NAME;
+SQL
+docker run --rm -v /tmp/.defs_src.sql:/q.sql mcr.microsoft.com/mssql-tools:latest \
+  /opt/mssql-tools/bin/sqlcmd -S "$SRC_HOST,$SRC_PORT" -U "$SRC_USER" -P "$SRC_PW" \
+  -d "$SRC_DB" -l 60 -h -1 -W -i /q.sql 2>/dev/null | tr -d '\r' | grep '|' \
+  | python3 scripts/norm_default.py | sort > /tmp/.defs_src
+pg "SELECT table_name||'|'||column_name||'|'||COALESCE(column_default,'')
+    FROM information_schema.columns WHERE table_schema='public';" \
+  | python3 scripts/norm_default.py | sort > /tmp/.defs_dst
+if diff -q /tmp/.defs_src /tmp/.defs_dst >/dev/null; then
+  echo "KHOP HOAN TOAN — $(wc -l < /tmp/.defs_dst) cot cung DEFAULT."
+else
+  echo "Cac cot lech DEFAULT (nguon < / dich >):"
+  diff /tmp/.defs_src /tmp/.defs_dst | grep -E '^[<>]' | head -25
+  echo "  tong so dong lech: $(diff /tmp/.defs_src /tmp/.defs_dst | grep -cE '^[<>]')"
+fi
+
+echo "=== 6c. Do dai lon nhat cua cot text (phat hien noi dung bi cat) ==="
+# FreeTDS thieu 'text size' thi pgloader chi chep 2048 ky tu dau cua nvarchar(max)/ntext
+# ma so dong van khop. So MAX(do dai) tung cot hai phia. Quet ca bang: chay lau voi DB lon.
+cat > /tmp/.len_src.sql <<'SQL'
+SET NOCOUNT ON;
+DECLARE @sql NVARCHAR(MAX) = N'';
+SELECT @sql = @sql + N'SELECT ''' + TABLE_NAME + N'|' + COLUMN_NAME + N'|'' + CAST(ISNULL(MAX(LEN(CAST('
+  + QUOTENAME(COLUMN_NAME) + N' AS NVARCHAR(MAX)))),0) AS VARCHAR(20)) FROM ' + QUOTENAME(TABLE_NAME) + N';'
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'dbo' AND (CHARACTER_MAXIMUM_LENGTH = -1 OR DATA_TYPE IN ('ntext', 'text'))
+  AND DATA_TYPE NOT IN ('varbinary', 'image', 'xml');
+EXEC sp_executesql @sql;
+SQL
+docker run --rm -v /tmp/.len_src.sql:/q.sql mcr.microsoft.com/mssql-tools:latest \
+  /opt/mssql-tools/bin/sqlcmd -S "$SRC_HOST,$SRC_PORT" -U "$SRC_USER" -P "$SRC_PW" \
+  -d "$SRC_DB" -l 600 -t 0 -h -1 -W -i /q.sql 2>/dev/null | tr -d ' \r' | grep '|' | sort > /tmp/.len_src
+cut -d'|' -f1,2 /tmp/.len_src | while IFS='|' read -r t c; do
+  echo "SELECT '$t|$c|'||COALESCE(max(char_length(\"$c\")),0) FROM \"$t\";"
+done > /tmp/.len_dst.sql
+docker exec -i "$PGC" psql -U "$DST_USER" -d "$DST_DB" -tA < /tmp/.len_dst.sql 2>&1 \
+  | grep '|' | sort > /tmp/.len_dst
+if diff -q /tmp/.len_src /tmp/.len_dst >/dev/null; then
+  echo "KHOP — $(wc -l < /tmp/.len_src) cot text co cung do dai lon nhat."
+else
+  echo "Cot text lech do dai (nguon < / dich >):"
+  diff /tmp/.len_src /tmp/.len_dst | grep -E '^[<>]' | head -25
+  echo "  tong so dong lech: $(diff /tmp/.len_src /tmp/.len_dst | grep -cE '^[<>]')"
+fi
+
 echo "=== 7. Kich thuoc DB dich ==="
 echo "$(pg "SELECT pg_size_pretty(pg_database_size('$DST_DB'));")"

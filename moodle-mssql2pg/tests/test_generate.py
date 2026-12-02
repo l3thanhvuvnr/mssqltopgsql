@@ -50,6 +50,9 @@ def test_render_data_load_is_moodle_safe(tmp_path):
     assert "schema only" not in out
     assert "type bit to smallint" in out
     assert "type tinyint to smallint" in out
+    # NUL lam pgloader bo ca lo COPY; GUID can ham chuyen, khong thi ra mang byte
+    assert "type nvarchar to text drop typemod using remove-null-characters" in out
+    assert "uniqueidentifier to text using sql-server-uniqueidentifier-to-uuid" in out
     assert "boolean" not in out
     assert "ALTER SCHEMA 'dbo' RENAME TO 'public'" in out
     assert "INCLUDING ONLY TABLE NAMES LIKE 'mdl_user', 'mdl_course' IN SCHEMA 'dbo'" in out

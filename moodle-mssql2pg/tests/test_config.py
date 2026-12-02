@@ -3,7 +3,6 @@ import textwrap
 import pytest
 
 from moodle_mssql2pg.config import (
-    DEFAULT_EXCLUDE_DATA_TABLES,
     load_config,
     mssql_url,
     pgsql_url,
@@ -45,10 +44,9 @@ def test_load_config_parses_connections_and_defaults(tmp_path):
     # defaults come from Options
     assert cfg.options.batch_size == 30
     assert cfg.options.table_prefix == "mdl_"
-    assert cfg.options.large_table_threshold == 5_000_000
-    # default exclude list applied when not overridden
-    assert "mdl_logstore_standard_log" in cfg.options.exclude_data_tables
-    assert cfg.options.exclude_data_tables == DEFAULT_EXCLUDE_DATA_TABLES
+    assert cfg.options.large_table_threshold == 1_000_000
+    # khong khai bao exclude_data_tables = copy day du, dung nhu config.example.yml
+    assert cfg.options.exclude_data_tables == []
 
 
 def test_missing_required_field_raises(tmp_path):

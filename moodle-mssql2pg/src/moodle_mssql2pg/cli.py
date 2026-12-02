@@ -39,6 +39,25 @@ def _migrate_step(cfg: Config, files: list, out_dir: str) -> None:
     migrate(files, runner, cfg.source.port, out_dir, state=state)
 
 
+def _exact_step(cfg: Config, disc: Discovered) -> None:
+    from moodle_mssql2pg.adapters import PymssqlClient, Psycopg2Client
+    from moodle_mssql2pg.exact import run_exact
+
+    src = PymssqlClient(cfg)
+    dst = Psycopg2Client(cfg)
+    try:
+        results = run_exact(src, dst, cfg.source.schema, cfg.target.schema, disc)
+    finally:
+        src.close()
+        dst.close()
+    fixed = sum(r.rows_fixed for r in results)
+    click.echo(f"Chep lai chinh xac decimal/money/tinyint: {len(results)} bang, "
+               f"sua {fixed} dong bi pgloader doc sai.")
+    for r in results:
+        if r.skipped:
+            click.echo(f"  BO QUA {r.table}: {r.skipped} — cot so co the bi lam tron.")
+
+
 def _fix_step(cfg: Config, disc: Discovered) -> None:
     from moodle_mssql2pg.adapters import Psycopg2Client
 
@@ -72,6 +91,32 @@ def _verify_step(cfg: Config, disc: Discovered, out_dir: str) -> bool:
     return report.passed
 
 
+# FreeTDS mac dinh chi tra 4096 byte dau cua nvarchar(max)/ntext/varbinary(max):
+# pgloader chep thieu (2048 ky tu) ma khong bao loi, so dong van khop.
+MIN_TEXT_SIZE = 2_147_483_647
+
+
+def check_freetds_text_size(path: str | None = None) -> None:
+    path = path or os.environ.get("FREETDSCONF", "/etc/freetds/freetds.conf")
+    size = None
+    in_global = False
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if line.startswith("["):
+                    in_global = line.lower() == "[global]"
+                elif in_global and line.lower().startswith("text size"):
+                    size = int(line.split("=", 1)[1].strip())
+    except FileNotFoundError:
+        pass
+    if size is None or size < MIN_TEXT_SIZE:
+        raise click.ClickException(
+            f"{path}: [global] can 'text size = {MIN_TEXT_SIZE}'. Thieu dong nay thi "
+            "moi gia tri nvarchar(max)/ntext dai hon 2048 ky tu bi cat ngan trong im lang."
+        )
+
+
 @click.group()
 @click.version_option(version=__version__, prog_name="moodle-mssql2pg")
 def main() -> None:
@@ -97,6 +142,7 @@ def test(config_path: str) -> None:
 def run_cmd(config_path: str, out_dir: str, dry_run: bool) -> None:
     """Chạy toàn bộ pipeline."""
     cfg = load_config(config_path)
+    check_freetds_text_size()
     os.makedirs(out_dir, exist_ok=True)
 
     disc = _discover_step(cfg, out_dir)
@@ -105,6 +151,7 @@ def run_cmd(config_path: str, out_dir: str, dry_run: bool) -> None:
         click.echo(f"[dry-run] Đã tạo {len(files)} file .load trong {out_dir}")
         return
     _migrate_step(cfg, files, out_dir)
+    _exact_step(cfg, disc)
     _fix_step(cfg, disc)
     passed = _verify_step(cfg, disc, out_dir)
     raise SystemExit(0 if passed else 1)

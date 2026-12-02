@@ -6,6 +6,8 @@ from moodle_mssql2pg.fix import (
     missing_index_statements,
     restore_typemod_statements,
     safe_index_name,
+    pattern_index_statements,
+    sequence_tables,
 )
 
 
@@ -92,4 +94,20 @@ def test_missing_index_statements_handles_multi_column_and_nonunique():
     assert stmts == [
         'CREATE INDEX IF NOT EXISTS "log_cmu_ix" '
         'ON "public"."mdl_log" ("course", "module", "user");'
+    ]
+
+
+def test_pattern_index_for_context_path():
+    stmts = pattern_index_statements("public", "mdl_", {"mdl_context", "mdl_user"})
+    assert stmts == [
+        'CREATE INDEX IF NOT EXISTS "mdl_cont_pat_ix_pattern" '
+        'ON "public"."mdl_context" ("path" varchar_pattern_ops);'
+    ]
+    assert pattern_index_statements("public", "mdl_", {"mdl_user"}) == []
+
+
+def test_sequence_tables_skip_context_temp():
+    assert sequence_tables(["mdl_context", "mdl_context_temp", "mdl_user"], "mdl_") == [
+        "mdl_context",
+        "mdl_user",
     ]

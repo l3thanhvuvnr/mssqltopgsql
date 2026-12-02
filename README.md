@@ -79,12 +79,12 @@ Mỗi project phải có `project.name` và `project.pg_port` khác nhau. Nên �
 | `make up` / `down` / `ps` | Bật / tắt / xem container PostgreSQL |
 | `make test-conn` | Thử kết nối cả hai đầu |
 | `make dry-run` | Sinh file `.load` để xem trước, không nạp dữ liệu |
-| `make migrate` | Chạy đầy đủ: discover → migrate → fix → verify |
+| `make migrate` | Chạy đầy đủ: discover → migrate → exact → fix → verify |
 | `make verify` | **Kiểm chứng độc lập** — đếm chính xác cả hai phía |
 | `make report` / `errors` | Tóm tắt report, tìm lỗi trong log pgloader |
 | `make psql` | Mở psql vào database đích |
 | `make dump` / `dump-verify` | Xuất `.sql` và restore thử để đối chiếu |
-| `make test` | Test suite của tool (41 test) |
+| `make test` | Test suite của tool (50 test) |
 | `make clean` / `reset` / `destroy` | Dọn output / xoá DB / xoá cả volume |
 
 `reset` và `destroy` hỏi xác nhận; bỏ qua bằng `FORCE=1`.
@@ -120,7 +120,8 @@ database nguồn đang chạy thật thì các bảng ghi liên tục luôn bị
 3. Toàn vẹn tiếng Việt (ký tự U+FFFD, số bản ghi có dấu)
 4. Index / primary key / foreign key / cột boolean hai phía
 5. Sequence — `max(id)` phải nhỏ hơn `last_value`
-6. **Từng cột một**: tên, kiểu, độ dài, NOT NULL
+6. **Từng cột một**: tên, kiểu, độ dài, NOT NULL; 6b DEFAULT; 6c độ dài lớn nhất của
+   mỗi cột text (lộ nội dung bị cắt)
 7. Kích thước DB đích
 
 Kiểm chứng có thẩm quyền hơn nữa — để chính Moodle đối chiếu schema với định nghĩa
@@ -192,6 +193,28 @@ Cả ba hậu quả dưới đây đều được vá trong bước `fix` của 
    → `fix` đối chiếu index hai phía theo `(bảng, cột, unique)` — không theo tên vì
    pgloader đổi tên — rồi tạo bù với tên rút gọn kèm hậu tố băm.
 
+## Năm lỗi pgloader làm sai dữ liệu mà số dòng vẫn khớp
+
+Tìm ra khi chạy một bảng thử chứa giá trị biên của mọi kiểu (giá trị lớn nhất, nhỏ
+nhất, NUL, emoji, chuỗi dài 2 triệu ký tự...). Report đếm dòng không thấy lỗi nào
+trong số này, nên `make verify` có thêm mục 6b (DEFAULT) và 6c (độ dài text).
+
+| Kiểu nguồn | Lỗi khi chưa sửa | Cách tool sửa |
+|---|---|---|
+| `nvarchar(max)`, `ntext`, `varbinary(max)` | Chỉ chép **2048 ký tự đầu** (4096 byte, giới hạn mặc định của FreeTDS): bài giảng, câu hỏi, bài đăng dài bị cắt | `text size = 2147483647` trong `freetds.conf` (Dockerfile); `run` dừng ngay nếu máy thiếu dòng này |
+| `decimal`, `numeric`, `money` | Driver đọc qua float đơn, giữ khoảng 7 chữ số: `1234.56789` → `1234.5679`, `99999.99999` → `100000` (và `ALTER ... numeric(10,5)` sau đó báo tràn số) | Bước `exact`: đọc lại các cột này từ MSSQL dưới dạng chuỗi, `UPDATE` theo `id` những dòng lệch |
+| `tinyint` | Đọc có dấu: `255` → `-1` | Bước `exact` như trên |
+| Chuỗi chứa ký tự NUL (`0x00`) | PostgreSQL từ chối, pgloader **bỏ cả lô COPY**: mất dữ liệu cả bảng | `CAST ... using remove-null-characters` (bỏ ký tự NUL) |
+| `uniqueidentifier` | Ghi thành mảng byte `#(143 73 ...)` | `using sql-server-uniqueidentifier-to-uuid` |
+
+Chưa sửa được: `decimal(p,0)` với giá trị vượt 64 bit (vd `decimal(20,0)` =
+`99999999999999999999`) làm pgloader bỏ cả bảng; Moodle không có kiểu cột này, bảng
+riêng nào có thì report sẽ báo lệch số dòng.
+
+Thêm hai chỗ PostgreSQL khác MSSQL mà `fix` bù cho giống bản cài thẳng trên PostgreSQL:
+index `mdl_cont_pat_ix_pattern` (`path varchar_pattern_ops`, Moodle chỉ tạo trên
+PostgreSQL) và không gắn sequence cho `mdl_context_temp`.
+
 ## Ba lỗi môi trường đã phải sửa để chạy được
 
 1. **Base image không dùng được.** `dimitri/pgloader:latest` là Debian 11 (Python 3.9)
@@ -208,7 +231,8 @@ Cả ba hậu quả dưới đây đều được vá trong bước `fix` của 
    `SQL_Latin1_General_CP1_CI_AS` (CP1252) với hàng nghìn cột `nvarchar` tiếng Việt:
    để mặc định thì pgloader chết với `INVALID-UTF8-CONTINUATION-BYTE`, không chết thì
    tiếng Việt cũng hỏng.
-   → Dockerfile ép `client charset = UTF-8` và `tds version = 7.4`.
+   → Dockerfile ép `client charset = UTF-8` và `tds version = 7.4` (và `text size`,
+   xem bảng ở trên). Chạy không dùng Docker thì phải sửa `freetds.conf` như vậy.
 
 ## Xuất file .sql
 

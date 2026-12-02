@@ -17,9 +17,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # SQL_Latin1_General_CP1_CI_AS (CP1252) va 1772 cot nvarchar chua tieng Viet:
 # neu de ISO-8859-1 thi pgloader nhan byte khong hop le UTF-8 (INVALID-UTF8-
 # CONTINUATION-BYTE) va tieng Viet bi hong. Ep UTF-8 + TDS 7.4 cho SQL Server 2019.
-RUN sed -i 's/^\ttds version = auto/\ttds version = 7.4\n\tclient charset = UTF-8/' \
+# text size: mac dinh FreeTDS chi tra 4096 byte dau cua nvarchar(max)/ntext, moi noi
+# dung dai hon 2048 ky tu (bai giang, cau hoi, bai dang) bi cat ma khong bao loi.
+RUN sed -i 's/^\ttds version = auto/\ttds version = 7.4\n\tclient charset = UTF-8\n\ttext size = 2147483647/' \
       /etc/freetds/freetds.conf \
-    && grep -A2 '^\[global\]' /etc/freetds/freetds.conf
+    && grep -q 'text size = 2147483647' /etc/freetds/freetds.conf \
+    && grep -A3 '^\[global\]' /etc/freetds/freetds.conf
 
 WORKDIR /app
 COPY pyproject.toml requirements.txt ./

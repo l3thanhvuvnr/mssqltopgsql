@@ -11,10 +11,11 @@ from moodle_mssql2pg.discover import (
 
 
 class FakeClient:
-    def __init__(self, tables, char_cols, counts, typed_cols=None, indexes=None):
+    def __init__(self, tables, char_cols, counts, typed_cols=None, indexes=None, exact=None):
         self._tables, self._char, self._counts = tables, char_cols, counts
         self._typed = typed_cols or []
         self._indexes = indexes or []
+        self._exact = exact or []
 
     def fetch_tables(self, prefix):
         return [t for t in self._tables if t.startswith(prefix)]
@@ -30,6 +31,9 @@ class FakeClient:
 
     def fetch_row_counts(self, prefix):
         return self._counts
+
+    def fetch_exact_columns(self, prefix):
+        return self._exact
 
 
 def _opts(**kw):
@@ -49,7 +53,7 @@ def test_classify_splits_excluded_and_large():
     assert d.char_columns == {"mdl_user": ["username"]}
 
 
-def test_classify_keeps_typemod_for_data_tables_only():
+def test_classify_keeps_typemod_for_schema_only_tables_too():
     tables = ["mdl_user", "mdl_log"]
     counts = {"mdl_user": 1, "mdl_log": 1}
     typed_cols = [
@@ -57,11 +61,22 @@ def test_classify_keeps_typemod_for_data_tables_only():
         ("mdl_user", "grade", "decimal", None, 10, 5),
         ("mdl_user", "description", "nvarchar", -1, None, None),  # (max) -> giu text
         ("mdl_log", "action", "nvarchar", 40, None, None),        # bang bi loai data
+        ("mdl_other", "name", "nvarchar", 10, None, None),        # ngoai include
     ]
-    d = classify(tables, counts, [], _opts(), typed_cols)
+    indexes = [
+        ("mdl_user", "mdl_user_use_uix", 1, "username"),
+        ("mdl_log", "mdl_log_act_ix", 0, "action"),
+    ]
+    d = classify(tables, counts, [], _opts(), typed_cols, indexes)
+    # bang chi tao schema van phai duoc tra typemod va index, khong thi giu "text"
     assert d.typed_columns == {
-        "mdl_user": [["username", "varchar(100)"], ["grade", "numeric(10,5)"]]
+        "mdl_user": [["username", "varchar(100)"], ["grade", "numeric(10,5)"]],
+        "mdl_log": [["action", "varchar(40)"]],
     }
+    assert d.source_indexes == [
+        ["mdl_user", "mdl_user_use_uix", 1, "username"],
+        ["mdl_log", "mdl_log_act_ix", 0, "action"],
+    ]
 
 
 def test_include_tables_restricts_set():
@@ -102,3 +117,10 @@ def test_save_and_load_roundtrip(tmp_path):
     assert load_discovered(path) == d
     # file is valid JSON
     json.loads((tmp_path / "discovered.json").read_text())
+
+
+def test_exact_columns_only_for_tables_with_data():
+    tables = ["mdl_grade_grades", "mdl_log"]
+    exact = [("mdl_grade_grades", "finalgrade"), ("mdl_log", "x")]
+    d = classify(tables, {}, [], _opts(), exact_columns=exact)
+    assert d.exact_columns == {"mdl_grade_grades": ["finalgrade"]}

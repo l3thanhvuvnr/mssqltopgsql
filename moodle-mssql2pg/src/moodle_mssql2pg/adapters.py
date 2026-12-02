@@ -4,6 +4,7 @@ import psycopg2
 from moodle_mssql2pg.config import Config
 from moodle_mssql2pg.discover import (
     SQL_CHAR_COLUMNS,
+    SQL_EXACT_COLUMNS,
     SQL_ROW_COUNTS,
     SQL_TABLES,
     SQL_SOURCE_INDEXES,
@@ -36,6 +37,18 @@ class PymssqlClient:
     def fetch_source_indexes(self, prefix: str) -> list[tuple]:
         return [tuple(r) for r in self._rows(SQL_SOURCE_INDEXES, f"{prefix}%")]
 
+    def fetch_exact_columns(self, prefix: str) -> list[tuple[str, str]]:
+        return [(r[0], r[1]) for r in self._rows(SQL_EXACT_COLUMNS, f"{prefix}%")]
+
+    def stream(self, sql: str, size: int = 20_000):
+        cur = self._conn.cursor()
+        cur.execute(sql)
+        while True:
+            rows = cur.fetchmany(size)
+            if not rows:
+                break
+            yield rows
+
     def fetch_row_counts(self, prefix: str) -> dict[str, int]:
         return {r[0]: int(r[1]) for r in self._rows(SQL_ROW_COUNTS, f"{prefix}%")}
 
@@ -62,6 +75,15 @@ class Psycopg2Client:
             rows = cur.fetchall()
         # For multi-column rows (FK list), join with tab so fix.run_fix can split.
         return ["\t".join(str(x) for x in row) for row in rows]
+
+    def copy_rows(self, sql: str, buf) -> None:
+        with self._conn.cursor() as cur:
+            cur.copy_expert(sql, buf)
+
+    def execute_count(self, sql: str) -> int:
+        with self._conn.cursor() as cur:
+            cur.execute(sql)
+            return cur.rowcount
 
     def fetch_counts(self, tables: list[str]) -> dict[str, int]:
         counts: dict[str, int] = {}

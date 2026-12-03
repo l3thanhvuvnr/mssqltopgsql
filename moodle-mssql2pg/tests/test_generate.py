@@ -50,6 +50,7 @@ def test_render_data_load_is_moodle_safe(tmp_path):
     assert "schema only" not in out
     assert "type bit to smallint" in out
     assert "type tinyint to smallint" in out
+    assert "prefetch rows = 5000" in out and "batch rows = 2000" in out
     # NUL lam pgloader bo ca lo COPY; GUID can ham chuyen, khong thi ra mang byte
     assert "type nvarchar to text drop typemod using remove-null-characters" in out
     assert "uniqueidentifier to text using sql-server-uniqueidentifier-to-uuid" in out

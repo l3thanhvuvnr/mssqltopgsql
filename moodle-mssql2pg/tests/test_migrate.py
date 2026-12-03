@@ -51,3 +51,18 @@ def test_migrate_raises_on_failure(tmp_path):
     with pytest.raises(MigrateError) as exc:
         migrate(files, runner, tdsport=5968, out_dir=str(tmp_path))
     assert exc.value.filename == "batch_1.load"
+
+
+def test_subprocess_runner_raises_heap_and_closes_stdin(tmp_path):
+    from moodle_mssql2pg.migrate import SubprocessPgloaderRunner
+
+    runner = SubprocessPgloaderRunner(heap_mb=4096)
+    assert runner.command("a.load") == ["pgloader", "--dynamic-space-size", "4096", "a.load"]
+
+    # gia lap pgloader het heap roi vao ldb: phai bao loi, khong duoc coi la thanh cong
+    fake = tmp_path / "fake_pgloader"
+    fake.write_text("#!/bin/sh\necho 'Heap exhausted during garbage collection'\nread x\nexit 0\n")
+    fake.chmod(0o755)
+    log = tmp_path / "out.log"
+    code = SubprocessPgloaderRunner(str(fake)).run("x.load", {}, str(log))
+    assert code != 0

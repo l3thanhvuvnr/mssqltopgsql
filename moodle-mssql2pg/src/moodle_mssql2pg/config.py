@@ -50,6 +50,12 @@ class Options:
     drop_target_tables: bool = False
     include_tables: list[str] = field(default_factory=list)
     exclude_data_tables: list[str] = field(default_factory=list)
+    # pgloader giu ca lo dong trong bo nho (chuoi Lisp 4 byte/ky tu). Mac dinh 100000
+    # dong/lo va heap 1 GB: bang co text dai (mdl_notifications...) lam het heap, SBCL
+    # roi vao trinh go loi ldb va treo. Lo nho + heap lon tranh duoc.
+    prefetch_rows: int = 5000
+    batch_rows: int = 2000
+    pgloader_heap_mb: int = 4096
     moodle_codebase_path: str | None = None
     php_bin: str = "php"
 

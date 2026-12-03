@@ -34,7 +34,7 @@ def _generate_step(cfg: Config, disc: Discovered, out_dir: str) -> list:
 
 
 def _migrate_step(cfg: Config, files: list, out_dir: str) -> None:
-    runner = SubprocessPgloaderRunner()
+    runner = SubprocessPgloaderRunner(heap_mb=cfg.options.pgloader_heap_mb)
     state = State(os.path.join(out_dir, "migrate_state.json"))
     migrate(files, runner, cfg.source.port, out_dir, state=state)
 

@@ -207,6 +207,11 @@ trong số này, nên `make verify` có thêm mục 6b (DEFAULT) và 6c (độ d
 | Chuỗi chứa ký tự NUL (`0x00`) | PostgreSQL từ chối, pgloader **bỏ cả lô COPY**: mất dữ liệu cả bảng | `CAST ... using remove-null-characters` (bỏ ký tự NUL) |
 | `uniqueidentifier` | Ghi thành mảng byte `#(143 73 ...)` | `using sql-server-uniqueidentifier-to-uuid` |
 
+Chép đủ text dài thì mỗi lô dòng nặng hơn nhiều (pgloader giữ chuỗi 4 byte/ký tự). Với
+mặc định 100.000 dòng/lô và heap 1 GB, bảng như `mdl_notifications` làm pgloader **hết
+heap và treo** ở trình gỡ lỗi `ldb`. Tool giờ dùng lô nhỏ (`prefetch_rows: 5000`,
+`batch_rows: 2000`), heap `pgloader_heap_mb: 4096`, và báo lỗi ngay thay vì treo.
+
 Chưa sửa được: `decimal(p,0)` với giá trị vượt 64 bit (vd `decimal(20,0)` =
 `99999999999999999999`) làm pgloader bỏ cả bảng; Moodle không có kiểu cột này, bảng
 riêng nào có thì report sẽ báo lệch số dòng.

@@ -40,6 +40,8 @@ def render_load(config: Config, tables: list[str], mode: str) -> str:
     if mode == "data":
         opts.append("reset sequences")
     opts.append("no foreign keys")
+    opts.append(f"prefetch rows = {config.options.prefetch_rows}")
+    opts.append(f"batch rows = {config.options.batch_rows}")
     if mode == "schema_only":
         opts.append("schema only")
     if config.options.drop_target_tables:

@@ -42,18 +42,33 @@ def order_load_files(load_files: list[LoadFile]) -> list[LoadFile]:
 class SubprocessPgloaderRunner:
     """Real runner: invokes the pgloader binary."""
 
-    def __init__(self, pgloader_bin: str = "pgloader"):
+    def __init__(self, pgloader_bin: str = "pgloader", heap_mb: int = 4096):
         self.pgloader_bin = pgloader_bin
+        self.heap_mb = heap_mb
+
+    def command(self, load_path: str) -> list[str]:
+        return [self.pgloader_bin, "--dynamic-space-size", str(self.heap_mb), load_path]
 
     def run(self, load_path: str, env: dict[str, str], log_path: str) -> int:
+        # stdin=DEVNULL: khi het heap SBCL mo trinh go loi ldb va CHO nhap lenh — voi
+        # stdin la terminal thi treo vo han. Gap EOF thi ldb thoat voi ma loi.
         with open(log_path, "w", encoding="utf-8") as log:
             proc = subprocess.run(
-                [self.pgloader_bin, load_path],
+                self.command(load_path),
                 env=env,
+                stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
+        if proc.returncode == 0 and _log_has_fatal(log_path):
+            return 1
         return proc.returncode
+
+
+def _log_has_fatal(log_path: str) -> bool:
+    with open(log_path, encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    return "Heap exhausted" in text or "Welcome to LDB" in text
 
 
 def migrate(
